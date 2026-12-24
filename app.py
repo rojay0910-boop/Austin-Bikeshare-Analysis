@@ -1,0 +1,406 @@
+import streamlit as st
+import pandas as pd
+import altair as alt
+from pathlib import Path
+
+
+# ==================================================
+# 1. Page configuration
+# ==================================================
+
+st.set_page_config(
+    page_title="Austin Bikeshare Analysis",
+    layout="wide"
+)
+
+st.title("Austin Bikeshare Data Analysis")
+
+
+# ==================================================
+# 2. Load data and preprocessing
+# ==================================================
+
+df = pd.read_csv(
+    Path(__file__).parent / "monthly_trips_complete.csv",
+    parse_dates=["year_month"]
+)
+
+# Sort by date
+df = df.sort_values("year_month")
+
+# Extract year
+df["year"] = df["year_month"].dt.year
+
+
+# ==================================================
+# 3. Sidebar filters
+# ==================================================
+
+st.sidebar.header("Filters")
+
+years = sorted(df["year"].unique())
+
+min_year = int(df["year"].min())
+max_year = int(df["year"].max())
+
+# Select filter mode
+filter_mode = st.sidebar.radio(
+    "Filter Mode",
+    ["All Years", "Single Year", "Year Range"]
+)
+
+# Filter data
+if filter_mode == "All Years":
+
+    filtered_df = df.copy()
+
+elif filter_mode == "Single Year":
+
+    selected_year = st.sidebar.selectbox(
+        "Select Year",
+        years
+    )
+
+    filtered_df = df[
+        df["year"] == selected_year
+    ].copy()
+
+else:
+
+    selected_range = st.sidebar.slider(
+        "Select Year Range",
+        min_value=min_year,
+        max_value=max_year,
+        value=(min_year, max_year),
+        step=1
+    )
+
+    filtered_df = df[
+        df["year"].between(
+            selected_range[0],
+            selected_range[1]
+        )
+    ].copy()
+
+
+# ==================================================
+# 4. Check filtered data
+# ==================================================
+
+if (
+    filtered_df.empty
+    or filtered_df["trip_count"].isna().all()
+):
+    st.warning("No data available for the selected period.")
+    st.stop()
+# ==================================================
+# 5. Display analysis period
+# ==================================================
+
+# ==================================================
+# 5. Display analysis period
+# ==================================================
+
+start_date = filtered_df["year_month"].min()
+end_date = filtered_df["year_month"].max()
+
+st.caption(
+    f"Analysis Period: "
+    f"{start_date:%Y-%m} to {end_date:%Y-%m}"
+)
+
+# Check missing months
+missing_months = filtered_df.loc[
+    filtered_df["trip_count"].isna(),
+    "year_month"
+]
+
+if not missing_months.empty:
+
+    missing_months_text = ", ".join(
+        missing_months.dt.strftime("%Y-%m")
+    )
+
+    st.warning(
+        f"Missing monthly data: {missing_months_text}. "
+        "KPI metrics are calculated using available records only."
+    )
+
+# Create missing month intervals
+missing_df = pd.DataFrame({
+    "start_date": missing_months
+})
+
+missing_df["end_date"] = (
+    missing_df["start_date"]
+    + pd.DateOffset(months=1)
+)
+
+# Create missing month background layer
+missing_layer = (
+    alt.Chart(missing_df)
+    .mark_rect(
+        color="red",
+        opacity=0.15,
+        clip=True
+    )
+    .encode(
+        x=alt.X(
+            "start_date:T",
+            title="Year / Month"
+        ),
+        x2="end_date:T",
+        tooltip=[
+            alt.Tooltip(
+                "start_date:T",
+                title="Missing Month",
+                format="%Y-%m"
+            )
+        ]
+    )
+)
+# ==================================================
+# 6. Calculate KPI metrics
+# ==================================================
+
+total_trips = filtered_df["trip_count"].sum()
+
+total_days = filtered_df["day_count"].sum()
+
+total_duration = filtered_df[
+    "total_duration_minutes"
+].sum()
+
+avg_daily_trips = (
+    total_trips / total_days
+    if total_days > 0 else None
+)
+
+avg_trip_duration = (
+    total_duration / total_trips
+    if total_trips > 0 else None
+)
+
+peak_monthly_trips = filtered_df["trip_count"].max()
+
+
+# ==================================================
+# 7. Display KPI metrics
+# ==================================================
+
+st.header("Overview")
+
+col1, col2, col3, col4 = st.columns(4)
+
+col1.metric(
+    "Total Trips",
+    f"{total_trips:,.0f}"
+)
+col2.metric(
+    "Average Daily Trips",
+    f"{avg_daily_trips:,.1f}"
+    if avg_daily_trips is not None else "N/A"
+)
+
+col3.metric(
+    "Average Trip Duration",
+    f"{avg_trip_duration:.1f} min"
+    if avg_trip_duration is not None else "N/A"
+)
+
+col4.metric(
+    "Peak Monthly Trips",
+    f"{peak_monthly_trips:,.0f}"
+)
+
+
+# ==================================================
+# 8. Display data table
+# ==================================================
+
+# ==================================================
+# Reusable monthly chart function
+# ==================================================
+
+# ==================================================
+# 8. Display data table
+# ==================================================
+
+st.header("Monthly Trip Analysis")
+
+st.dataframe(
+    filtered_df,
+    hide_index=True
+)
+
+
+# ==================================================
+# Reusable monthly chart function
+# ==================================================
+
+def create_monthly_chart(
+    data,
+    y_column,
+    y_title,
+    line_color="steelblue",
+    value_format=",.0f"
+):
+
+    line = (
+        alt.Chart(data)
+        .mark_line(
+            point=True,
+            color=line_color,
+            clip=True,
+            invalid="break-paths-show-domains"
+        )
+        .encode(
+            x=alt.X(
+                "year_month:T",
+                title="Year / Month"
+            ),
+            y=alt.Y(
+                f"{y_column}:Q",
+                title=y_title
+            ),
+            tooltip=[
+                alt.Tooltip(
+                    "year_month:T",
+                    title="Year / Month",
+                    format="%Y-%m"
+                ),
+                alt.Tooltip(
+                    f"{y_column}:Q",
+                    title=y_title,
+                    format=value_format
+                )
+            ]
+        )
+    )
+
+    chart = (
+        alt.layer(
+            missing_layer,
+            line
+        )
+        .properties(height=400)
+        .interactive(
+            bind_x=True,
+            bind_y=False
+        )
+    )
+
+    return chart
+
+
+# ==================================================
+# 9. Monthly Trip Trend
+# ==================================================
+
+st.subheader("Monthly Trip Trend")
+
+st.altair_chart(
+    create_monthly_chart(
+        filtered_df,
+        y_column="trip_count",
+        y_title="Trips per Month",
+        line_color="steelblue"
+    ),
+    key="monthly_trip_chart"
+)
+
+
+# ==================================================
+# 10. Average Daily Trips
+# ==================================================
+
+st.subheader("Average Daily Trips")
+
+st.altair_chart(
+    create_monthly_chart(
+        filtered_df,
+        y_column="avg_daily_trips",
+        y_title="Average Trips per Day",
+        line_color="darkorange",
+        value_format=",.1f"
+    ),
+    key="daily_trip_chart"
+)
+
+
+# ==================================================
+# 11. Average Trip Duration
+# ==================================================
+
+st.subheader("Average Trip Duration")
+
+st.altair_chart(
+    create_monthly_chart(
+        filtered_df,
+        y_column="avg_duration_minutes",
+        y_title="Average Trip Duration (min)",
+        line_color="seagreen",
+        value_format=",.2f"
+    ),
+    key="trip_duration_chart"
+)
+
+st.caption(
+    "Red shaded areas indicate months with no recorded trips."
+)
+
+# ==================================================
+# 9. Monthly Trip Trend
+# ==================================================
+
+st.subheader("Monthly Trip Trend")
+
+st.altair_chart(
+    create_monthly_chart(
+        filtered_df,
+        y_column="trip_count",
+        y_title="Trips per Month",
+        line_color="steelblue"
+    ),
+    key="monthly_trip_chart"
+)
+
+
+# ==================================================
+# 10. Average Daily Trips
+# ==================================================
+
+st.subheader("Average Daily Trips")
+
+st.altair_chart(
+    create_monthly_chart(
+        filtered_df,
+        y_column="avg_daily_trips",
+        y_title="Average Trips per Day",
+        line_color="darkorange",
+        value_format=",.1f"
+    ),
+    key="daily_trip_chart"
+)
+
+
+# ==================================================
+# 11. Average Trip Duration
+# ==================================================
+
+st.subheader("Average Trip Duration")
+
+st.altair_chart(
+    create_monthly_chart(
+        filtered_df,
+        y_column="avg_duration_minutes",
+        y_title="Average Trip Duration (min)",
+        line_color="seagreen",
+        value_format=",.2f"
+    ),
+    key="trip_duration_chart"
+)
+
+st.caption(
+    "Red shaded areas indicate months with no recorded trips."
+)
