@@ -97,10 +97,6 @@ if (
 # 5. Display analysis period
 # ==================================================
 
-# ==================================================
-# 5. Display analysis period
-# ==================================================
-
 start_date = filtered_df["year_month"].min()
 end_date = filtered_df["year_month"].max()
 
@@ -213,14 +209,6 @@ col4.metric(
     f"{peak_monthly_trips:,.0f}"
 )
 
-
-# ==================================================
-# 8. Display data table
-# ==================================================
-
-# ==================================================
-# Reusable monthly chart function
-# ==================================================
 
 # ==================================================
 # 8. Display data table
@@ -349,58 +337,3 @@ st.caption(
     "Red shaded areas indicate months with no recorded trips."
 )
 
-# ==================================================
-# 9. Monthly Trip Trend
-# ==================================================
-
-st.subheader("Monthly Trip Trend")
-
-st.altair_chart(
-    create_monthly_chart(
-        filtered_df,
-        y_column="trip_count",
-        y_title="Trips per Month",
-        line_color="steelblue"
-    ),
-    key="monthly_trip_chart"
-)
-
-
-# ==================================================
-# 10. Average Daily Trips
-# ==================================================
-
-st.subheader("Average Daily Trips")
-
-st.altair_chart(
-    create_monthly_chart(
-        filtered_df,
-        y_column="avg_daily_trips",
-        y_title="Average Trips per Day",
-        line_color="darkorange",
-        value_format=",.1f"
-    ),
-    key="daily_trip_chart"
-)
-
-
-# ==================================================
-# 11. Average Trip Duration
-# ==================================================
-
-st.subheader("Average Trip Duration")
-
-st.altair_chart(
-    create_monthly_chart(
-        filtered_df,
-        y_column="avg_duration_minutes",
-        y_title="Average Trip Duration (min)",
-        line_color="seagreen",
-        value_format=",.2f"
-    ),
-    key="trip_duration_chart"
-)
-
-st.caption(
-    "Red shaded areas indicate months with no recorded trips."
-)
