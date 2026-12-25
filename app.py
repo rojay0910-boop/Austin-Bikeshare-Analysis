@@ -94,7 +94,7 @@ if (
     st.warning("No data available for the selected period.")
     st.stop()
 # ==================================================
-# 5. Display analysis period
+# 5. Display analysis period and temporal coverage
 # ==================================================
 
 start_date = filtered_df["year_month"].min()
@@ -105,12 +105,19 @@ st.caption(
     f"{start_date:%Y-%m} to {end_date:%Y-%m}"
 )
 
-# Check missing months
+# Identify missing months
 missing_months = filtered_df.loc[
-    filtered_df["trip_count"].isna(),
+    filtered_df["coverage_status"] == "Missing Month",
     "year_month"
 ]
 
+# Identify incomplete months
+incomplete_months = filtered_df.loc[
+    filtered_df["coverage_status"] == "Incomplete Month",
+    "year_month"
+]
+
+# Warning for missing months
 if not missing_months.empty:
 
     missing_months_text = ", ".join(
@@ -118,26 +125,52 @@ if not missing_months.empty:
     )
 
     st.warning(
-        f"Missing monthly data: {missing_months_text}. "
-        "KPI metrics are calculated using available records only."
+        f"Missing months: {missing_months_text}. "
+        "No trip records are available for these months."
     )
 
-# Create missing month intervals
-missing_df = pd.DataFrame({
-    "start_date": missing_months
-})
+# Warning for incomplete months
+if not incomplete_months.empty:
 
-missing_df["end_date"] = (
-    missing_df["start_date"]
+    incomplete_months_text = ", ".join(
+        incomplete_months.dt.strftime("%Y-%m")
+    )
+
+    st.warning(
+        f"Incomplete months: {incomplete_months_text}. "
+        "Some calendar days have no recorded trips."
+    )
+
+st.caption(
+    "KPI metrics are calculated using available records only."
+)
+
+# Create coverage intervals
+coverage_df = filtered_df.loc[
+    filtered_df["coverage_status"].isin(
+        ["Missing Month", "Incomplete Month"]
+    ),
+    [
+        "year_month",
+        "coverage_status",
+        "coverage_rate_pct"
+    ]
+].copy()
+
+coverage_df = coverage_df.rename(
+    columns={"year_month": "start_date"}
+)
+
+coverage_df["end_date"] = (
+    coverage_df["start_date"]
     + pd.DateOffset(months=1)
 )
 
-# Create missing month background layer
-missing_layer = (
-    alt.Chart(missing_df)
+# Create temporal coverage background layer
+coverage_layer = (
+    alt.Chart(coverage_df)
     .mark_rect(
-        color="red",
-        opacity=0.15,
+        opacity=0.20,
         clip=True
     )
     .encode(
@@ -145,12 +178,43 @@ missing_layer = (
             "start_date:T",
             title="Year / Month"
         ),
+
         x2="end_date:T",
+
+        color=alt.Color(
+            "coverage_status:N",
+            title="Temporal Coverage",
+            scale=alt.Scale(
+                domain=[
+                    "Missing Month",
+                    "Incomplete Month"
+                ],
+                range=[
+                    "#FF6B6B",
+                    "#FFD54F"
+                ]
+            ),
+            legend=alt.Legend(
+                orient="top"
+            )
+        ),
+
         tooltip=[
             alt.Tooltip(
                 "start_date:T",
-                title="Missing Month",
+                title="Month",
                 format="%Y-%m"
+            ),
+
+            alt.Tooltip(
+                "coverage_status:N",
+                title="Coverage Status"
+            ),
+
+            alt.Tooltip(
+                "coverage_rate_pct:Q",
+                title="Coverage Rate (%)",
+                format=".2f"
             )
         ]
     )
@@ -247,20 +311,46 @@ def create_monthly_chart(
                 "year_month:T",
                 title="Year / Month"
             ),
+
             y=alt.Y(
                 f"{y_column}:Q",
                 title=y_title
             ),
+
             tooltip=[
                 alt.Tooltip(
                     "year_month:T",
                     title="Year / Month",
                     format="%Y-%m"
                 ),
+
                 alt.Tooltip(
                     f"{y_column}:Q",
                     title=y_title,
                     format=value_format
+                ),
+
+                alt.Tooltip(
+                    "day_count:Q",
+                    title="Observed Days",
+                    format=".0f"
+                ),
+
+                alt.Tooltip(
+                    "days_in_month:Q",
+                    title="Calendar Days",
+                    format=".0f"
+                ),
+
+                alt.Tooltip(
+                    "coverage_rate_pct:Q",
+                    title="Coverage Rate (%)",
+                    format=".2f"
+                ),
+
+                alt.Tooltip(
+                    "coverage_status:N",
+                    title="Coverage Status"
                 )
             ]
         )
@@ -268,7 +358,7 @@ def create_monthly_chart(
 
     chart = (
         alt.layer(
-            missing_layer,
+            coverage_layer,
             line
         )
         .properties(height=400)
@@ -280,6 +370,102 @@ def create_monthly_chart(
 
     return chart
 
+# ==================================================
+# Monthly Temporal Coverage
+# ==================================================
+
+st.subheader("Monthly Temporal Coverage")
+
+coverage_chart = (
+    alt.Chart(filtered_df)
+    .mark_bar(clip=True)
+    .encode(
+        x=alt.X(
+            "year_month:T",
+            title="Year / Month"
+        ),
+
+        y=alt.Y(
+            "coverage_rate_pct:Q",
+            title="Coverage Rate (%)",
+            scale=alt.Scale(domain=[0, 100])
+        ),
+
+        color=alt.Color(
+            "coverage_status:N",
+            title="Temporal Coverage",
+            scale=alt.Scale(
+                domain=[
+                    "Complete Month",
+                    "Incomplete Month",
+                    "Missing Month"
+                ],
+                range=[
+                    "steelblue",
+                    "#FFD54F",
+                    "#FF6B6B"
+                ]
+            )
+        ),
+
+        tooltip=[
+            alt.Tooltip(
+                "year_month:T",
+                title="Month",
+                format="%Y-%m"
+            ),
+
+            alt.Tooltip(
+                "coverage_rate_pct:Q",
+                title="Coverage Rate (%)",
+                format=".2f"
+            ),
+
+            alt.Tooltip(
+                "coverage_status:N",
+                title="Coverage Status"
+            )
+        ]
+    )
+)
+
+# Add a visible marker for missing months (0% coverage)
+missing_points = (
+    alt.Chart(filtered_df)
+    .transform_filter(
+        alt.datum.coverage_status == "Missing Month"
+    )
+    .mark_point(
+        color="#FF6B6B",
+        filled=True,
+        size=80
+    )
+    .encode(
+        x="year_month:T",
+        y="coverage_rate_pct:Q",
+        tooltip=[
+            alt.Tooltip("year_month:T", format="%Y-%m"),
+            "coverage_status:N"
+        ]
+    )
+)
+
+coverage_chart = (
+    alt.layer(
+        coverage_chart,
+        missing_points
+    )
+    .properties(height=200)
+    .interactive(
+        bind_x=True,
+        bind_y=False
+    )
+)
+
+st.altair_chart(
+    coverage_chart,
+    key="monthly_coverage_chart"
+)
 
 # ==================================================
 # 9. Monthly Trip Trend
@@ -334,6 +520,8 @@ st.altair_chart(
 )
 
 st.caption(
-    "Red shaded areas indicate months with no recorded trips."
+    "Red shaded areas indicate months with no recorded trips. "
+    "Yellow shaded areas indicate months with incomplete "
+    "temporal coverage. "
+    "Values are calculated using available records only."
 )
-
